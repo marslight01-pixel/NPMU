@@ -1,0 +1,52 @@
+name: Deploy dashboard to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'npmu_website_deploy_package/npmu_website_deploy/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a public API URL
+        env:
+          NPMU_API_BASE: ${{ vars.NPMU_API_BASE }}
+        run: |
+          if [ -z "$NPMU_API_BASE" ]; then
+            echo "Set the repository variable NPMU_API_BASE to the public HTTPS FastAPI URL before deploying."
+            exit 1
+          fi
+          case "$NPMU_API_BASE" in https://*) ;; *) echo "NPMU_API_BASE must use HTTPS."; exit 1;; esac
+      - uses: actions/configure-pages@v5
+      - name: Configure API endpoint
+        env:
+          NPMU_API_BASE: ${{ vars.NPMU_API_BASE }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          target = Path('npmu_website_deploy_package/npmu_website_deploy/api-config.js')
+          target.write_text('window.NPMU_API_BASE = ' + json.dumps(os.environ['NPMU_API_BASE'].rstrip('/')) + ';\n', encoding='utf-8')
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: npmu_website_deploy_package/npmu_website_deploy
+      - id: deployment
+        uses: actions/deploy-pages@v4

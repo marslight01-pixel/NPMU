@@ -1,0 +1,34 @@
+# Local secrets and environments
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local databases, uploaded recordings/photos, generated models and reports
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+*.joblib
+*.log
+*.pdf
+
+# User training data and project presentation media
+*.xlsx
+*.xls
+*.csv
+*.tsv
+*.pptx
+*.jpg
+*.jpeg
+*.webp
+Screenshot*.png
+
+# Temporary and legacy project copies
+tmp/
+backups/
+old code/
+new code/
+files/

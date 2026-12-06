@@ -622,8 +622,9 @@ async def internal_error(_, exc: Exception):
 
 @app.get("/api/health")
 def health():
-    with Session() as s: s.execute(select(1))
-    return {"status": "ok", "database": "connected", "time": datetime.now(timezone.utc).isoformat()}
+    # Keep the platform liveness check independent of database availability.
+    # Database access is exercised by the API operations themselves.
+    return {"status": "ok", "time": datetime.now(timezone.utc).isoformat()}
 
 
 @app.get("/api/parameters")
@@ -1044,4 +1045,5 @@ def dashboard_client():
     script_path=BASE.parent/"dashboard-api.js"
     if not script_path.is_file(): raise HTTPException(404,"Dashboard client file not found.")
     return FileResponse(script_path,media_type="text/javascript")
+
 

@@ -2,6 +2,28 @@
   const $ = id => document.getElementById(id);
   const fallback = 'http://127.0.0.1:8000';
   const API = (window.NPMU_API_BASE || new URLSearchParams(location.search).get('api') || (location.port === '8000' ? '' : fallback)).replace(/\/$/, '');
+  const accessKey = () => sessionStorage.getItem('npmuApiKey') || '';
+  let keyPromptPromise = null;
+  async function request(path, options = {}) {
+    const send = key => {
+      const headers = new Headers(options.headers || {});
+      if (key) headers.set('Authorization', `Bearer ${key}`);
+      return fetch(`${API}${path}`, {...options, headers});
+    };
+    let response = await send(accessKey());
+    if (response.status === 401) {
+      if (!keyPromptPromise) {
+        keyPromptPromise = Promise.resolve(prompt('Enter the NPMU access key to continue:'))
+          .then(key => { if (key) sessionStorage.setItem('npmuApiKey', key.trim()); return key?.trim() || ''; })
+          .finally(() => { keyPromptPromise = null; });
+      }
+      const key = await keyPromptPromise;
+      if (key) {
+        response = await send(accessKey());
+      }
+    }
+    return response;
+  }
   const state = {parameters: [], datasets: [], history: [], selectedPrediction: null, trainFiles: [], testFile: null, preview: {}};
   const labels = {healthy:'Healthy', lubrication_best:'Best_Lubrication', lubrication_fault:'Lubrication_Fault', bearing_best:'Bearing_Best', bearing_fault:'Bearing_Fault', looseness_best:'Looseness_Best', looseness_fault:'Looseness_Fault', lubrication_looseness:'Lubrication_Looseness', lubrication_bearing:'Lubrication_Bearing', bearing_looseness:'Bearing_Looseness', all_faults:'Combined_Fault'};
   const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -11,7 +33,7 @@
   }
   async function api(path, options = {}) {
     let response;
-    try { response = await fetch(`${API}${path}`, options); }
+    try { response = await request(path, options); }
     catch (_) { throw new Error(`NPMU API is offline at ${API || location.origin}. Start it with .\\run_npmu.ps1 from the project folder, then reload. For hosted sites configure ?api=https://your-api.example.`); }
     const type = response.headers.get('content-type') || '';
     const data = type.includes('application/json') ? await response.json() : await response.text();
@@ -19,7 +41,7 @@
     return data;
   }
   async function downloadReportFile(reportId) {
-    const response=await fetch(`${API}/api/reports/${encodeURIComponent(reportId)}/download`);
+    const response=await request(`/api/reports/${encodeURIComponent(reportId)}/download`);
     if (!response.ok) {
       const type=response.headers.get('content-type')||'';
       const data=type.includes('application/json')?await response.json():await response.text();

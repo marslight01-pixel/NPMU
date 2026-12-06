@@ -18,7 +18,7 @@ $env:NPMU_MODEL_DIR = ".\data\models"
 uvicorn app.main:app --reload
 ```
 
-Keep the API running: from `E:\Major Project`, execute `.\run_npmu.ps1` in PowerShell. Open <http://127.0.0.1:8000> for the dashboard, `/docs` for OpenAPI, and `/api/health` for health. Parameter creation and dataset upload are unavailable while the API is offline. For GitHub Pages, this repository includes a workflow that publishes `npmu_website_deploy_package/npmu_website_deploy/` after a push to `main`. Set repository variable `NPMU_API_BASE` to the public HTTPS FastAPI origin and configure backend `NPMU_CORS_ORIGINS` to include the Pages origin. Pages hosts the dashboard only; it does not host the API or persist uploaded recordings, photos, or models. Do not put production secrets in frontend JavaScript. See [DEPLOYMENT.md](DEPLOYMENT.md).
+Keep the API running: from `E:\Major Project`, execute `.\run_npmu.ps1` in PowerShell. Open <http://127.0.0.1:8000> for the dashboard, `/docs` for OpenAPI, and `/api/health` for health. Parameter creation and dataset upload are unavailable while the API is offline. For GitHub Pages, this repository includes a workflow that publishes `npmu_website_deploy_package/npmu_website_deploy/` after a push to `main`. Set `window.NPMU_API_BASE` in the package's `api-config.js` to the public HTTPS FastAPI origin and configure backend `NPMU_CORS_ORIGINS` to include the Pages origin. Pages hosts the dashboard only; it does not host the API or persist uploaded recordings, photos, or models. Do not put production secrets in frontend JavaScript. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 Run tests from `backend/` with `python -m pytest` after installing the requirements.
 

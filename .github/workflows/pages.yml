@@ -25,26 +25,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Require a public API URL
-        env:
-          NPMU_API_BASE: ${{ vars.NPMU_API_BASE }}
-        run: |
-          if [ -z "$NPMU_API_BASE" ]; then
-            echo "Set the repository variable NPMU_API_BASE to the public HTTPS FastAPI URL before deploying."
-            exit 1
-          fi
-          case "$NPMU_API_BASE" in https://*) ;; *) echo "NPMU_API_BASE must use HTTPS."; exit 1;; esac
-      - uses: actions/configure-pages@v5
-      - name: Configure API endpoint
-        env:
-          NPMU_API_BASE: ${{ vars.NPMU_API_BASE }}
+      - name: Require a configured HTTPS API
         run: |
           python - <<'PY'
-          import json, os
+          import re
           from pathlib import Path
-          target = Path('npmu_website_deploy_package/npmu_website_deploy/api-config.js')
-          target.write_text('window.NPMU_API_BASE = ' + json.dumps(os.environ['NPMU_API_BASE'].rstrip('/')) + ';\n', encoding='utf-8')
+          config = Path('npmu_website_deploy_package/npmu_website_deploy/api-config.js').read_text(encoding='utf-8')
+          match = re.search(r"NPMU_API_BASE\s*=\s*['\"](https://[^'\"]+)['\"]", config)
+          if not match:
+              raise SystemExit('Set window.NPMU_API_BASE in the deploy package api-config.js to the public HTTPS backend URL.')
           PY
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: npmu_website_deploy_package/npmu_website_deploy

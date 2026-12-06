@@ -235,13 +235,14 @@ with Session.begin() as s:
 
 app = FastAPI(title="NPMU Predictive Engine Intelligence API", version="1.0.0", description="Backend for vibration dataset management and condition analysis")
 origins = [x.strip() for x in os.getenv("NPMU_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5500").split(",") if x.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type"])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization"])
 
 
 @app.middleware("http")
 async def api_key_guard(request, call_next):
     expected = os.getenv("NPMU_API_KEY", "")
-    if os.getenv("NPMU_REQUIRE_API_KEY", "false").lower() == "true" and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+    protected_api_request = request.url.path.startswith("/api/") and request.url.path != "/api/health" and request.method != "OPTIONS"
+    if os.getenv("NPMU_REQUIRE_API_KEY", "false").lower() == "true" and protected_api_request:
         supplied = request.headers.get("authorization", "")
         if not expected or not hmac.compare_digest(supplied, f"Bearer {expected}"):
             return JSONResponse(status_code=401, content={"detail": "Authentication required."})

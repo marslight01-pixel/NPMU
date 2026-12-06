@@ -2,7 +2,7 @@
 
 ## GitHub Pages dashboard
 
-The repository includes `.github/workflows/pages.yml`. After pushing to `main`, set repository variable `NPMU_API_BASE` to the public HTTPS origin of the deployed FastAPI backend and enable GitHub Pages with GitHub Actions as the source. The workflow stops if the variable is missing or is not HTTPS. Add the Pages site origin to the backend's `NPMU_CORS_ORIGINS`. Pages hosts only static files; it does not run FastAPI or persist uploaded training data, photos, or models.
+The repository includes `.github/workflows/pages.yml`. Enable GitHub Pages with GitHub Actions as the source. Set `window.NPMU_API_BASE` in `npmu_website_deploy_package/npmu_website_deploy/api-config.js` to the public HTTPS FastAPI origin and add the Pages site origin to backend `NPMU_CORS_ORIGINS`. Pages hosts only static files; it does not run FastAPI or persist uploaded training data, photos, or models.
 
 For managed HTTPS backend deployment, build `backend/Dockerfile`, provision PostgreSQL, and provide private durable storage for uploads and model bundles. `docker-compose.yml` demonstrates a local persistent-volume setup, not cloud object storage.
 

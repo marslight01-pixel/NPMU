@@ -5,9 +5,8 @@ backend for parameter management, labelled recordings, analysis, saved history,
 photo uploads and PDF reports. GitHub Pages can serve these static files, but it
 cannot run the API or persist backend data.
 
-The GitHub Pages workflow writes `api-config.js` from the repository variable
-`NPMU_API_BASE` at deployment time. For local static testing, set
-`window.NPMU_API_BASE` in `api-config.js` before `dashboard-api.js` loads.
+Set `window.NPMU_API_BASE` in the tracked `api-config.js` to the public HTTPS
+FastAPI origin before publishing. GitHub Pages then republishes on push.
 
 The API host must use HTTPS, allow the frontend origin through CORS, and provide
 persistent storage for the database, uploaded vibration files, photos and models.

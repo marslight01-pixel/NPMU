@@ -235,7 +235,7 @@ with Session.begin() as s:
 
 app = FastAPI(title="NPMU Predictive Engine Intelligence API", version="1.0.0", description="Backend for vibration dataset management and condition analysis")
 origins = [x.strip() for x in os.getenv("NPMU_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5500").split(",") if x.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization"])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
 
 
 @app.middleware("http")

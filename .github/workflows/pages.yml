@@ -36,6 +36,8 @@ jobs:
               raise SystemExit('Set window.NPMU_API_BASE in the deploy package api-config.js to the public HTTPS backend URL.')
           PY
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: npmu_website_deploy_package/npmu_website_deploy

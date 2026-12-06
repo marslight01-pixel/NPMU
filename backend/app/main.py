@@ -239,11 +239,15 @@ origins = [x.strip() for x in os.getenv("NPMU_CORS_ORIGINS", "http://localhost:5
 
 @app.middleware("http")
 async def api_key_guard(request, call_next):
-    expected = os.getenv("NPMU_API_KEY", "")
+    # Keep the owner's primary key compatible while allowing extra keys to be revoked separately.
+    accepted_keys = [os.getenv("NPMU_API_KEY", "")]
+    accepted_keys.extend(os.getenv("NPMU_EXTRA_API_KEYS", "").split(","))
+    accepted_keys = [key.strip() for key in accepted_keys if key.strip()]
     protected_api_request = request.url.path.startswith("/api/") and request.url.path != "/api/health" and request.method != "OPTIONS"
     if os.getenv("NPMU_REQUIRE_API_KEY", "false").lower() == "true" and protected_api_request:
         supplied = request.headers.get("authorization", "")
-        if not expected or not hmac.compare_digest(supplied, f"Bearer {expected}"):
+        presented_key = supplied.removeprefix("Bearer ").strip()
+        if not presented_key or not any(hmac.compare_digest(presented_key, key) for key in accepted_keys):
             return JSONResponse(status_code=401, content={"detail": "Authentication required."})
     return await call_next(request)
 

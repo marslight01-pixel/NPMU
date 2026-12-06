@@ -235,7 +235,6 @@ with Session.begin() as s:
 
 app = FastAPI(title="NPMU Predictive Engine Intelligence API", version="1.0.0", description="Backend for vibration dataset management and condition analysis")
 origins = [x.strip() for x in os.getenv("NPMU_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5500").split(",") if x.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
 
 
 @app.middleware("http")
@@ -247,6 +246,11 @@ async def api_key_guard(request, call_next):
         if not expected or not hmac.compare_digest(supplied, f"Bearer {expected}"):
             return JSONResponse(status_code=401, content={"detail": "Authentication required."})
     return await call_next(request)
+
+
+# Register CORS after the API-key middleware so it wraps that middleware and
+# adds CORS headers to authentication failures as well as normal responses.
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "Authorization"])
 
 
 class ParameterIn(BaseModel):

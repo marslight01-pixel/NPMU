@@ -1,55 +1,258 @@
 (() => {
-  // Browser-only build. No upload, analysis, metadata, or report is sent to an API.
-  const $ = id => document.getElementById(id), DB_NAME = 'npmu-browser-data', LIMIT = 25 * 1024 * 1024;
-  const labels = {healthy:'Healthy',lubrication_best:'Best_Lubrication',lubrication_fault:'Lubrication_Fault',bearing_best:'Bearing_Best',bearing_fault:'Bearing_Fault',looseness_best:'Looseness_Best',looseness_fault:'Looseness_Fault',lubrication_looseness:'Lubrication_Looseness',lubrication_bearing:'Lubrication_Bearing',bearing_looseness:'Bearing_Looseness',all_faults:'Combined_Fault'};
-  const aliases={time:['time','timestamp','time(s)','seconds','t'],x:['x','x acceleration','x(m/s2)','x(m/s²)','accel x','ax'],y:['y','y acceleration','y(m/s2)','y(m/s²)','accel y','ay'],z:['z','z acceleration','z(m/s2)','z(m/s²)','accel z','az'],magnitude:['vibration','vibration magnitude','magnitude','magnitude(m/s²)','vib magnitude'],temperature:['temperature','temp','temperature(°c)','temperature(c)'],label:['condition','label','fault','class','state']};
-  const state={parameters:[],datasets:[],history:[],trainFiles:[],trainParsed:[],testFile:null,testParsed:null,selectedPrediction:null};
-  const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
-  function toast(m){const n=$('toast');if(!n)return;n.textContent=m;n.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>n.classList.remove('show'),4000);}
-  const dbReady=new Promise((resolve,reject)=>{const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>{for(const n of ['parameters','datasets','history'])if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:'id'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-  async function dbOp(name,mode,action,value){const db=await dbReady;return new Promise((resolve,reject)=>{const tx=db.transaction(name,mode),s=tx.objectStore(name),r=action==='all'?s.getAll():action==='put'?s.put(value):s.delete(value);let result;r.onsuccess=()=>result=r.result;r.onerror=()=>reject(r.error);tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}
-  async function load(){[state.parameters,state.datasets,state.history]=await Promise.all([dbOp('parameters','readonly','all'),dbOp('datasets','readonly','all'),dbOp('history','readonly','all')]);if(!state.parameters.length){const p={id:uid(),name:'Lubrication',description:'Lubrication condition from vibration measurements',enabled:true};await dbOp('parameters','readwrite','put',p);state.parameters=[p];}state.parameters.sort((a,b)=>a.name.localeCompare(b.name));state.datasets.sort((a,b)=>b.imported_at.localeCompare(a.imported_at));state.history.sort((a,b)=>b.created_at.localeCompare(a.created_at));render();}
-  function param(id){return $(id)?.value||state.parameters.find(p=>p.enabled)?.id||'';}
-  function paintSelect(id,items,prompt,previous){const n=$(id);if(!n)return;n.innerHTML='<option value="">'+esc(prompt)+'</option>'+items.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');if(items.some(p=>p.id===previous))n.value=previous;else if(items.length)n.value=items[0].id;}
-  function refs(id){return state.datasets.filter(d=>d.parameter_id===id).flatMap(d=>(d.recordings||[]).filter(r=>r.label).map(r=>({label:r.label,filename:d.filename,features:r.features})));}
-  function render(){
-    const enabled=state.parameters.filter(p=>p.enabled),tr=$('trainingParameter')?.value,an=$('analysisParameter')?.value;paintSelect('trainingParameter',enabled,'Select monitoring parameter',tr);paintSelect('analysisParameter',enabled,'Select monitoring parameter',an||tr);
-    const admin=$('parameterAdminRows');if(admin){admin.innerHTML=state.parameters.map(p=>'<div class="rule"><span class="rule-ico">'+(p.enabled?'●':'○')+'</span><div style="flex:1"><b>'+esc(p.name)+' · '+(p.enabled?'Active':'Disabled')+'</b><p>'+esc(p.description||'No description')+'</p></div><button class="btn small" data-param="'+esc(p.id)+'" data-enabled="'+(!p.enabled)+'">'+(p.enabled?'Disable':'Enable')+'</button></div>').join('')||'<div class="help">No parameters yet.</div>';admin.querySelectorAll('[data-param]').forEach(b=>b.onclick=async()=>{const p=state.parameters.find(x=>x.id===b.dataset.param);p.enabled=b.dataset.enabled==='true';await dbOp('parameters','readwrite','put',p);await load();});}
-    const pId=param('trainingParameter'),saved=state.datasets.filter(d=>d.parameter_id===pId),allRefs=refs(pId),classes=[...new Set(allRefs.map(r=>r.label))];
-    const table=$('trainingRows');if(table){$('trainingEmpty')?.classList.toggle('hidden',saved.length>0);table.innerHTML=saved.map(d=>'<tr><td><b>'+esc(d.filename)+'</b></td><td>'+esc((d.labels||[]).join(', ')||'Unlabelled')+'</td><td>'+d.row_count+'</td><td>'+d.valid_rows+'</td><td>'+d.rejected_rows+'</td><td><button class="btn danger small" data-delete="'+esc(d.id)+'">Remove</button></td></tr>').join('');table.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Remove this recording from this browser?')){await dbOp('datasets','readwrite','delete',b.dataset.delete);await load();toast('Recording removed from this browser.');}});}
-    if($('tableSub'))$('tableSub').textContent=saved.length+' recording(s) stored in this browser';if($('statSamples'))$('statSamples').textContent=allRefs.length;if($('statSamplesFoot'))$('statSamplesFoot').textContent=allRefs.length+' labelled recording(s) stored only in this browser';if($('statClasses'))$('statClasses').textContent=classes.length;if($('statReady'))$('statReady').textContent=classes.length>=2?'Ready to compare':'Add labelled conditions';if($('statReadyFoot'))$('statReadyFoot').textContent='New files are compared in this browser';if($('coveragePill'))$('coveragePill').textContent=allRefs.length+' labelled recordings';
-    const counts={};allRefs.forEach(r=>counts[r.label]=(counts[r.label]||0)+1);if($('classBars'))$('classBars').innerHTML=Object.keys(counts).map(k=>'<div><div class="bar-label"><span>'+esc(k)+'</span><span>'+counts[k]+' recording(s)</span></div><div class="track"><div class="fill" style="width:100%"></div></div></div>').join('')||'<div class="help">No labelled references in this browser yet.</div>';
-    const history=$('analysisRows');if(history){$('analysisEmpty')?.classList.toggle('hidden',state.history.length>0);history.innerHTML=state.history.slice(0,30).map(h=>'<tr><td><b>'+esc(h.filename)+'</b></td><td>'+esc(h.condition)+'</td><td>'+(h.rejected?'Unrecognized':'Matched')+(h.similarity_indicator==null?'':' · '+Math.round(h.similarity_indicator)+'% reference match')+'</td><td>'+esc(h.engine_profile_status)+'</td><td>'+new Date(h.created_at).toLocaleString()+'</td><td><button class="btn small" data-report="'+esc(h.id)+'">Print / save PDF</button></td></tr>').join('');history.querySelectorAll('[data-report]').forEach(b=>b.onclick=()=>printReport(state.history.find(h=>h.id===b.dataset.report)));}
-    if($('statAnalyses'))$('statAnalyses').textContent=state.history.length;if($('apiStatus'))$('apiStatus').innerHTML='<span style="color:var(--green)">●</span> LOCAL · THIS BROWSER';if($('sideStatus'))$('sideStatus').textContent='Browser storage';if($('sideHint'))$('sideHint').textContent=state.datasets.length+' saved recording(s) · '+state.history.length+' analysis record(s)';if($('sideDot'))$('sideDot').style.background='var(--green)';
+  const $ = id => document.getElementById(id);
+  const fallback = 'http://127.0.0.1:8000';
+  const API = (window.NPMU_API_BASE || new URLSearchParams(location.search).get('api') || (location.port === '8000' ? '' : fallback)).replace(/\/$/, '');
+  const accessKey = () => sessionStorage.getItem('npmuApiKey') || '';
+  let keyPromptPromise = null;
+  async function request(path, options = {}) {
+    const send = key => {
+      const headers = new Headers(options.headers || {});
+      if (key) headers.set('Authorization', `Bearer ${key}`);
+      return fetch(`${API}${path}`, {...options, headers});
+    };
+    let response = await send(accessKey());
+    if (response.status === 401) {
+      if (!keyPromptPromise) {
+        keyPromptPromise = Promise.resolve(prompt('Enter the NPMU access key to continue:'))
+          .then(key => { if (key) sessionStorage.setItem('npmuApiKey', key.trim()); return key?.trim() || ''; })
+          .finally(() => { keyPromptPromise = null; });
+      }
+      const key = await keyPromptPromise;
+      if (key) {
+        response = await send(accessKey());
+      }
+    }
+    return response;
   }
-  function normalize(s){return String(s||'').toLowerCase().replace(/²/g,'2').replace(/°/g,' deg ').replace(/[^a-z0-9]+/g,' ').trim();}
-  function readDelimited(text,delim){const rows=[];let row=[],cell='',q=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'&&q&&text[i+1]==='"'){cell+='"';i++;continue;}if(c==='"'){q=!q;continue;}if(c===delim&&!q){row.push(cell);cell='';continue;}if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell='';continue;}cell+=c;}row.push(cell);if(row.some(v=>String(v).trim()))rows.push(row);return rows;}
-  function arrayObjects(rows){if(rows.length<2)return[];const heads=rows[0].map((v,i)=>String(v==null?'column_'+(i+1):v).trim());return rows.slice(1).filter(r=>r&&r.some(v=>v!=null&&String(v).trim()!=='')).map(r=>Object.fromEntries(heads.map((h,i)=>[h,r[i]??''])));}
-  function canonical(input){const rows=arrayObjects(input),heads=rows.length?Object.keys(rows[0]):[],norm=heads.map(normalize),map={};for(const key of Object.keys(aliases)){for(const a of aliases[key]){const c=normalize(a),found=heads.find((h,i)=>norm[i]===c||(c.length>2&&norm[i].includes(c)));if(found){map[key]=found;break;}}}const th=map.time||'',tn=normalize(th),timeSeconds=!!th&&(/seconds|time s|time sec/.test(tn)||tn.includes('ms'));const ms=tn.includes('ms'),clean=[],seen=new Set();for(const raw of rows){const p={};for(const k of ['x','y','z','magnitude','temperature','label'])if(map[k])p[k]=raw[map[k]];p.x=Number(p.x);p.y=Number(p.y);p.z=Number(p.z);if(![p.x,p.y,p.z].every(Number.isFinite))continue;if(p.magnitude!==undefined){p.magnitude=Number(p.magnitude);if(!Number.isFinite(p.magnitude))delete p.magnitude;}if(p.temperature!==undefined){p.temperature=Number(p.temperature);if(!Number.isFinite(p.temperature))delete p.temperature;}if(p.label!==undefined)p.label=String(p.label).trim();if(th){p.time=Number(raw[th]);if(Number.isFinite(p.time)&&ms)p.time/=1000;}const sig=[p.x,p.y,p.z,p.magnitude,p.temperature,p.label,p.time].join('|');if(!seen.has(sig)){seen.add(sig);clean.push(p);}}return{rows:clean,rawCount:rows.length,timeColumn:th,timeInSeconds:timeSeconds,labelColumn:map.label||''};}
-  function avg(a){return a.reduce((x,y)=>x+y,0)/Math.max(a.length,1);}
-  function features(points,timeColumn,timeSeconds){const out={sample_count:points.length},mag=points.map(p=>p.magnitude!==undefined?p.magnitude:Math.hypot(p.x,p.y,p.z)),signals={x:points.map(p=>p.x),y:points.map(p=>p.y),z:points.map(p=>p.z),magnitude:mag};for(const name in signals){const a=signals[name],m=avg(a),v=avg(a.map(x=>(x-m)**2)),sd=Math.sqrt(v),ab=avg(a.map(Math.abs)),peak=a.reduce((x,y)=>Math.max(x,Math.abs(y)),0),hi=a.reduce((x,y)=>Math.max(x,y),-Infinity),lo=a.reduce((x,y)=>Math.min(x,y),Infinity),rms=Math.sqrt(avg(a.map(x=>x*x)));out[name+'_mean']=m;out[name+'_std']=sd;out[name+'_variance']=v;out[name+'_maximum']=hi;out[name+'_minimum']=lo;out[name+'_rms']=rms;out[name+'_peak_to_peak']=hi-lo;out[name+'_crest_factor']=peak/(rms+1e-12);out[name+'_shape_factor']=rms/(ab+1e-12);out[name+'_impulse_factor']=peak/(ab+1e-12);out[name+'_kurtosis']=sd?avg(a.map(x=>((x-m)/sd)**4))-3:0;out[name+'_skewness']=sd?avg(a.map(x=>((x-m)/sd)**3)):0;}if(points.some(p=>Number.isFinite(p.temperature))){const t=points.map(p=>p.temperature).filter(Number.isFinite),m=avg(t);out.temperature_mean=m;out.temperature_max=t.reduce((a,b)=>Math.max(a,b),-Infinity);out.temperature_variation=Math.sqrt(avg(t.map(x=>(x-m)**2)));}if(timeColumn&&timeSeconds){const t=points.map(p=>p.time),d=t.slice(1).map((x,i)=>x-t[i]),m=avg(d),cv=Math.sqrt(avg(d.map(x=>(x-m)**2)))/Math.max(m,1e-12);if(d.length&&d.every(x=>x>0)&&cv<=.05){out.sample_rate_hz=1/m;out.duration_seconds=t[t.length-1]-t[0];}}return out;}
-  async function parseFile(file){if(file.size>LIMIT)throw Error(file.name+' exceeds the 25 MB per-file limit.');const ext=file.name.split('.').pop().toLowerCase();let sheets;if(['csv','txt','tsv'].includes(ext)){const text=await file.text(),line=text.split(/\r?\n/).find(x=>x.trim())||'',d=ext==='tsv'?'\t':line.includes('\t')?'\t':line.includes(';')?';':',';sheets=[{name:file.name,data:canonical(readDelimited(text,d))}];}else if(['xlsx','xls'].includes(ext)){if(!window.XLSX)throw Error('Excel parser did not load. Check your internet connection, then reload.');const wb=window.XLSX.read(await file.arrayBuffer(),{type:'array'});sheets=wb.SheetNames.map(n=>({name:n,data:canonical(window.XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}))}));}else throw Error('Choose CSV, TXT, TSV, XLSX, or XLS.');sheets=sheets.filter(s=>s.data.rows.length);if(!sheets.length)throw Error('No worksheet contains usable X, Y, and Z vibration columns.');for(const s of sheets){const p=s.data.rows;if(p.length<32)throw Error(s.name+': at least 32 valid X/Y/Z samples are required.');for(const a of ['x','y','z']){let lo=Infinity,hi=-Infinity;for(const r of p){lo=Math.min(lo,r[a]);hi=Math.max(hi,r[a]);}if(hi-lo<1e-12)throw Error(s.name+': '+a.toUpperCase()+' signal is constant.');}s.features=features(p,s.data.timeColumn,s.data.timeInSeconds);s.valid=p.length;s.total=s.data.rawCount;s.rejected=Math.max(0,s.total-s.valid);}const all=sheets.flatMap(s=>s.data.rows);return{filename:file.name,size:file.size,blob:file,sheets:sheets,features:features(all,sheets[0].data.timeColumn,sheets.every(s=>s.data.timeInSeconds)),valid:sheets.reduce((n,s)=>n+s.valid,0),total:sheets.reduce((n,s)=>n+s.total,0),rejected:sheets.reduce((n,s)=>n+s.rejected,0)};}
-  function preview(parsed,which){const values=[['Valid rows',parsed.valid],['Rejected rows',parsed.rejected],['Worksheets',parsed.sheets.length],['Vibration RMS',parsed.features.magnitude_rms],['Sample rate Hz',parsed.features.sample_rate_hz??'Unknown']],grid=$(which==='train'?'trainPreviewGrid':'testPreviewGrid');if(grid)grid.innerHTML=values.map(([k,v])=>'<div class="preview-item"><small>'+esc(k)+'</small><b>'+(typeof v==='number'?v.toFixed(3):esc(v))+'</b></div>').join('');$(which==='train'?'trainPreview':'testPreview')?.classList.add('show');if(which==='test'&&$('featureSnapshot'))$('featureSnapshot').innerHTML=values.slice(0,4).map(([k,v])=>'<div class="mini-metric"><b>'+esc(k)+'</b><span>'+esc(v)+'</span></div>').join('');}
-  async function queue(id,list){const files=Array.from(list||[]),isTrain=id==='trainFile';if(isTrain){state.trainFiles=files;state.trainParsed=[];}else{state.testFile=files[0]||null;state.testParsed=null;}$(isTrain?'trainFileName':'testFileName').textContent=files.map(f=>f.name).join(', ')||'No file selected';if(!files.length)return;try{const parsed=[];for(const file of(isTrain?files:files.slice(0,1)))parsed.push(await parseFile(file));if(isTrain){state.trainParsed=parsed;preview({valid:parsed.reduce((n,x)=>n+x.valid,0),rejected:parsed.reduce((n,x)=>n+x.rejected,0),sheets:parsed.flatMap(x=>x.sheets),features:parsed[0].features},'train');toast('File(s) parsed in this browser. Save them to store locally.');}else{state.testParsed=parsed[0];preview(parsed[0],'test');toast('Recording parsed in this browser.');}}catch(e){toast(e.message);$(id).value='';if(isTrain){state.trainFiles=[];state.trainParsed=[];}else{state.testFile=null;state.testParsed=null;}}}
-  document.addEventListener('change',e=>{if(['trainFile','testFile'].includes(e.target?.id)){e.stopImmediatePropagation();queue(e.target.id,e.target.files);}},true);
-  document.addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault();});document.addEventListener('drop',e=>{if(e.dataTransfer?.files?.length)e.preventDefault();});for(const [zid,fid]of[['trainDrop','trainFile'],['testDrop','testFile']]){const z=$(zid);if(z){z.addEventListener('dragover',e=>{e.preventDefault();z.classList.add('dragover');});z.addEventListener('dragleave',e=>{if(!z.contains(e.relatedTarget))z.classList.remove('dragover');});z.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();z.classList.remove('dragover');const f=Array.from(e.dataTransfer.files);if(fid==='testFile')f.splice(1);queue(fid,f);});}}
-  function groupSheets(parsed,override){const out=[];for(const sheet of parsed.sheets){const groups={};for(const p of sheet.data.rows){const label=override||String(p.label||'').trim();(groups[label]||(groups[label]=[])).push(p);}for(const label of Object.keys(groups)){out.push({label:label,features:features(groups[label],sheet.data.timeColumn,sheet.data.timeInSeconds),samples:groups[label].length});}}return out;}
-  async function saveTraining(){if(!state.trainFiles.length||state.trainParsed.length!==state.trainFiles.length)throw Error('Choose valid files first.');const pId=param('trainingParameter');if(!pId)throw Error('Add or enable a monitoring parameter.');const override=labels[$('trainLabel').value]||'';for(let i=0;i<state.trainParsed.length;i++){const p=state.trainParsed[i],recordings=groupSheets(p,override);await dbOp('datasets','readwrite','put',{id:uid(),parameter_id:pId,filename:p.filename,size:p.size,row_count:p.total,valid_rows:p.valid,rejected_rows:p.rejected,labels:[...new Set(recordings.map(r=>r.label).filter(Boolean))],recordings:recordings,fileBlob:p.blob,imported_at:new Date().toISOString()});}state.trainFiles=[];state.trainParsed=[];$('trainFile').value='';$('trainFileName').textContent='No file selected';$('trainPreview').classList.remove('show');await load();toast('Saved locally in this browser. The files were not uploaded.');}
-  function median(a){const x=a.filter(Number.isFinite).slice().sort((p,q)=>p-q);if(!x.length)return 0;const m=Math.floor(x.length/2);return x.length%2?x[m]:(x[m-1]+x[m])/2;}
-  function percentile(a,p){const x=a.slice().sort((q,r)=>q-r);if(!x.length)return 0;const i=(x.length-1)*p,l=Math.floor(i),h=Math.ceil(i);return x[l]+(x[h]-x[l])*(i-l);}
-  function match(query,pId){const r=refs(pId),classes=[...new Set(r.map(x=>x.label))];if(classes.length<2)return{recognized:false,status:'insufficient_labelled_references',condition:'LABELLED TRAINING DATA INSUFFICIENT',reason:'Save labelled recordings for at least two conditions (for example Best and Fault) in this browser first.'};const excluded=['sample_count','sample_rate_hz','duration_seconds'];const keys=Object.keys(query).filter(k=>!excluded.includes(k)&&Number.isFinite(query[k])&&r.every(x=>Number.isFinite(x.features[k])));if(keys.length<6)return{recognized:false,status:'insufficient_labelled_references',condition:'LABELLED TRAINING DATA INSUFFICIENT',reason:'Saved recordings do not share enough vibration features for comparison.'};const matrix=r.map(x=>keys.map(k=>x.features[k])),q=keys.map(k=>query[k]),center=keys.map((_,i)=>median(matrix.map(a=>a[i]))),scale=keys.map((_,i)=>{const col=matrix.map(a=>a[i]),mad=median(col.map(v=>Math.abs(v-center[i])))*1.4826;if(mad>1e-9)return mad;const m=col.reduce((a,b)=>a+b,0)/col.length,sd=Math.sqrt(col.reduce((s,v)=>s+(v-m)**2,0)/col.length);return sd>1e-9?sd:Math.max(Math.abs(center[i])*.01,1e-6);}),dist=(a,b)=>Math.sqrt(a.reduce((sum,v,i)=>sum+((v-b[i])/scale[i])**2,0)/a.length),ds=matrix.map(a=>dist(a,q));let ix=0;ds.forEach((d,i)=>{if(d<ds[ix])ix=i;});const nn=[];matrix.forEach((a,i)=>{let best=Infinity;matrix.forEach((b,j)=>{if(i!==j)best=Math.min(best,dist(a,b));});if(Number.isFinite(best))nn.push(best);});const threshold=nn.length?Math.max(2,Math.min(4,percentile(nn,.9)*1.5)):2,distance=ds[ix],ok=distance<=threshold;return{recognized:ok,status:ok?'recognized':'out_of_domain_signal',condition:ok?r[ix].label:'UNRECOGNIZED DATA',reason:ok?'Matched the closest labelled Training Data recording.':'Outside saved reference range; marked unrecognized rather than assigned a condition.',closest_reference_recording:r[ix].filename,similarity_indicator:Math.max(0,Math.min(100,100*(1-distance/threshold))),anomaly_score:distance};}
-  function showResult(r){$('resultStatus').textContent=r.status==='out_of_domain_signal'?'Unrecognized data':r.status==='insufficient_labelled_references'?'Add labelled conditions':r.recognized?'Condition matched':'Review analysis';$('analysisResult').className='resultbox';$('analysisResult').innerHTML='<div class="result-kicker">Browser-local Training Data match</div><div class="result-class">'+esc(r.condition)+'</div><div class="result-desc">'+(r.recognized?'Matched to a labelled recording':'No condition diagnosis available')+'</div><div class="callout"><strong>'+esc(r.reason)+'</strong><br>Compared locally with labelled recordings.</div>'+(r.closest_reference_recording?'<div class="mini-metric"><b>Closest reference</b><span>'+esc(r.closest_reference_recording)+'</span></div>':'')+(r.similarity_indicator==null?'':'<div class="mini-metric"><b>Reference match indicator</b><span>'+Math.round(r.similarity_indicator)+'% (not probability)</span></div>');}
-  async function analyze(){if(!state.testParsed)throw Error('Choose a valid vibration recording first.');const pId=param('analysisParameter');if(!pId)throw Error('Add or enable a monitoring parameter first.');const r=match(state.testParsed.features,pId),photo=$('vehiclePhoto').files[0]||null,h={id:uid(),parameter_id:pId,filename:state.testFile.name,condition:r.condition,rejected:!r.recognized,reason:r.reason,engine_profile_status:r.status,closest_reference_recording:r.closest_reference_recording||'',similarity_indicator:r.similarity_indicator,anomaly_score:r.anomaly_score,valid_samples:state.testParsed.valid,vehicle_number:$('vehicleNo').value.trim(),owner_name:$('ownerName').value.trim(),vehicle_model:$('vehicleModel').value.trim(),photoBlob:photo,photoFilename:photo?.name||'',created_at:new Date().toISOString()};await dbOp('history','readwrite','put',h);state.selectedPrediction=h.id;showResult(r);$('pdfReportBtn').disabled=false;await load();toast(r.status==='out_of_domain_signal'?'Unrecognized data saved only in this browser.':r.status==='insufficient_labelled_references'?r.reason:'Matched locally to the closest labelled recording.');}
-  function dataUrl(blob){return new Promise((resolve,reject)=>{if(!blob){resolve('');return;}const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(blob);});}
-  async function printReport(h){if(!h)throw Error('No saved report is available.');const w=window.open('','_blank','width=900,height=800');if(!w)throw Error('Allow pop-ups for this site to prepare the report.');const photo=await dataUrl(h.photoBlob),sim=Number.isFinite(h.similarity_indicator)?Math.round(h.similarity_indicator)+'% (not a calibrated probability)':'Not available',date=new Date(h.created_at).toLocaleString();w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Engine Health Monitoring Report</title><style>body{font:14px Arial;color:#1c293b;margin:32px auto;max-width:760px}h1{font-size:24px;margin:0 0 5px}.sub,.body{color:#50627a}.sub{font-size:12px;margin-bottom:20px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.card{border:1px solid #d6dee8;padding:10px}.label{font-size:9px;color:#52627a;text-transform:uppercase;margin-bottom:5px}.value{font-weight:bold;overflow-wrap:anywhere}.section{margin:20px 0 9px;border-bottom:1px solid #c9d5e4;padding-bottom:6px;font-weight:bold}.condition{border:1px solid #c9d5e4;padding:16px}.condition strong{font-size:20px;display:block;margin:7px 0}.photo{display:flex;align-items:center;gap:12px;border:1px solid #d6dee8;padding:8px;margin-top:12px}.photo img{width:150px;height:100px;object-fit:contain}.body{font-size:11px;line-height:1.5}.footer{border-top:1px solid #d6dee8;margin-top:25px;padding-top:8px;font-size:9px;color:#50627a}@media print{body{margin:18mm}}</style></head><body><h1>Engine Health Monitoring Report</h1><div class="sub">Browser-based vibration reference comparison · NPMU Predictive Engine Intelligence</div><div class="grid"><div class="card"><div class="label">Vehicle number / registration</div><div class="value">'+esc(h.vehicle_number||'Not provided')+'</div></div><div class="card"><div class="label">Owner name</div><div class="value">'+esc(h.owner_name||'Not provided')+'</div></div><div class="card"><div class="label">Vehicle make / model / type</div><div class="value">'+esc(h.vehicle_model||'Not provided')+'</div></div><div class="card"><div class="label">Analysis date & time</div><div class="value">'+esc(date)+'</div></div><div class="card"><div class="label">Vibration data file</div><div class="value">'+esc(h.filename)+'</div></div><div class="card"><div class="label">Closest reference recording</div><div class="value">'+esc(h.closest_reference_recording||'Not available')+'</div></div></div>'+(photo?'<div class="photo"><img src="'+photo+'" alt="Vehicle photo"><small>Vehicle photo · '+esc(h.photoFilename)+'</small></div>':'')+'<div class="section">Vehicle result</div><div class="condition"><div class="label">Predicted engine condition</div><strong>'+esc(h.condition)+'</strong>Similarity indicator: '+esc(sim)+'</div><div class="section">Vibration summary</div><div class="card"><div class="label">Valid samples</div><div class="value">'+Number(h.valid_samples||0).toLocaleString()+'</div></div><div class="section">Interpretation & recommendation</div><p class="body">'+esc(h.reason)+' Treat this as a preliminary screening indicator and confirm suspected conditions through inspection and appropriately labelled test data.</p><p class="body">This report is a software estimate only, not a certified vehicle inspection, safety clearance, or definitive diagnosis.</p><div class="footer">Generated in this browser · Report ID: '+esc(h.id)+'</div><script>window.onload=function(){setTimeout(function(){window.print();},300)};<\/script></body></html>');w.document.close();}
-  async function exportData(){const out={format:'NPMU browser-local backup v1',created_at:new Date().toISOString(),parameters:state.parameters,datasets:[],history:[]};for(const d of state.datasets)out.datasets.push({...d,file_data_url:await dataUrl(d.fileBlob)});for(const h of state.history)out.history.push({...h,photo_data_url:await dataUrl(h.photoBlob)});const url=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='npmu-browser-data-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);toast('Backup downloaded to this device.');}
-  function busy(b,label){const old=b.textContent;b.disabled=true;b.textContent=label;return()=>{b.disabled=false;b.textContent=old;};}
-  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!['addTrainingBtn','analyzeBtn','pdfReportBtn','createParameterBtn','exportBtn','clearDatasetBtn','resetTrainBtn','resetTestBtn'].includes(b.id))return;e.stopImmediatePropagation();e.preventDefault();(async()=>{const done=busy(b,b.id==='analyzeBtn'?'Comparing locally…':b.id==='addTrainingBtn'?'Saving here…':'Working…');try{if(b.id==='addTrainingBtn')await saveTraining();else if(b.id==='analyzeBtn')await analyze();else if(b.id==='pdfReportBtn')await printReport(state.history.find(h=>h.id===state.selectedPrediction));else if(b.id==='createParameterBtn'){const name=$('newParameterName').value.trim(),desc=$('newParameterDescription').value.trim();if(name.length<2)throw Error('Enter a parameter name with at least 2 characters.');if(state.parameters.some(p=>p.name.toLowerCase()===name.toLowerCase()))throw Error('That parameter already exists in this browser.');await dbOp('parameters','readwrite','put',{id:uid(),name:name,description:desc,enabled:true});$('newParameterName').value='';$('newParameterDescription').value='';await load();toast('Parameter added in this browser.');}else if(b.id==='clearDatasetBtn'){const list=state.datasets.filter(d=>d.parameter_id===param('trainingParameter'));if(!list.length)throw Error('No recordings for this parameter.');if(confirm('Remove '+list.length+' recording(s) and their source files from this browser?')){for(const d of list)await dbOp('datasets','readwrite','delete',d.id);await load();toast('Selected recordings removed from this browser.');}}else if(b.id==='exportBtn')await exportData();else if(b.id==='resetTrainBtn'){state.trainFiles=[];state.trainParsed=[];$('trainFile').value='';$('trainFileName').textContent='No file selected';$('trainPreview').classList.remove('show');}else if(b.id==='resetTestBtn'){state.testFile=null;state.testParsed=null;$('testFile').value='';$('testFileName').textContent='No file selected';$('testPreview').classList.remove('show');$('pdfReportBtn').disabled=true;state.selectedPrediction=null;$('vehiclePhoto').value='';$('vehiclePhotoPreview').style.display='none';$('vehiclePhotoImage').removeAttribute('src');$('resultStatus').textContent='Waiting for sample';$('analysisResult').className='resultbox empty';$('analysisResult').innerHTML='<div class="empty-inner"><div class="bigico">⌁</div><b>Ready for a vibration capture</b><p>Choose a vibration recording, then compare it with this browser’s Training Data.</p></div>';}}catch(err){if(b.id==='analyzeBtn'){$('resultStatus').textContent='Analysis failed';$('analysisResult').className='resultbox';$('analysisResult').innerHTML='<div class="result-kicker">Local screening error</div><div class="result-class">Could not analyse this recording</div><div class="callout">'+esc(err.message)+'</div>';$('pdfReportBtn').disabled=true;state.selectedPrediction=null;}toast(err.message);}finally{done();}})();},true);
-  function invalidate(){if(!state.selectedPrediction)return;state.selectedPrediction=null;$('pdfReportBtn').disabled=true;$('resultStatus').textContent='Details changed — analyse again';toast('Vehicle details or photo changed. Analyse again before making the report.');}
-  document.addEventListener('input',e=>{if(['vehicleNo','ownerName','vehicleModel'].includes(e.target?.id))invalidate();},true);
-  document.addEventListener('change',e=>{if(e.target?.id==='vehiclePhoto'){const f=e.target.files?.[0],img=$('vehiclePhotoImage');if(f){if(f.size>8*1024*1024){e.target.value='';toast('Vehicle photo must be 8 MB or smaller.');return;}if(img.dataset.url)URL.revokeObjectURL(img.dataset.url);img.dataset.url=URL.createObjectURL(f);img.src=img.dataset.url;$('vehiclePhotoPreview').style.display='block';}else{$('vehiclePhotoPreview').style.display='none';img.removeAttribute('src');}invalidate();}if(['trainingParameter','analysisParameter'].includes(e.target?.id))render();},true);
-  load().catch(err=>{if($('apiStatus'))$('apiStatus').textContent='Browser storage unavailable';if($('sideStatus'))$('sideStatus').textContent='Storage unavailable';toast('Browser storage could not start. Open this site in a normal browser with site data enabled. '+err.message);});
+  const state = {parameters: [], datasets: [], history: [], selectedPrediction: null, trainFiles: [], testFile: null, preview: {}};
+  const labels = {healthy:'Healthy', lubrication_best:'Best_Lubrication', lubrication_fault:'Lubrication_Fault', bearing_best:'Bearing_Best', bearing_fault:'Bearing_Fault', looseness_best:'Looseness_Best', looseness_fault:'Looseness_Fault', lubrication_looseness:'Lubrication_Looseness', lubrication_bearing:'Lubrication_Bearing', bearing_looseness:'Bearing_Looseness', all_faults:'Combined_Fault'};
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  function toast(message) {
+    const node = $('toast'); if (!node) return;
+    node.textContent = message; node.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => node.classList.remove('show'), 3500);
+  }
+  async function api(path, options = {}) {
+    let response;
+    try { response = await request(path, options); }
+    catch (_) { throw new Error(`NPMU API is offline at ${API || location.origin}. Start it with .\\run_npmu.ps1 from the project folder, then reload. For hosted sites configure ?api=https://your-api.example.`); }
+    const type = response.headers.get('content-type') || '';
+    const data = type.includes('application/json') ? await response.json() : await response.text();
+    if (!response.ok) throw new Error(typeof data === 'object' ? (data.detail || `Request failed (${response.status})`) : `Request failed (${response.status})`);
+    return data;
+  }
+  async function downloadReportFile(reportId) {
+    const response=await request(`/api/reports/${encodeURIComponent(reportId)}/download`);
+    if (!response.ok) {
+      const type=response.headers.get('content-type')||'';
+      const data=type.includes('application/json')?await response.json():await response.text();
+      throw new Error(typeof data==='object'?(data.detail||`Report failed (${response.status})`):data||`Report failed (${response.status})`);
+    }
+    const blob=await response.blob();
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url; link.download=`npmu_report_${reportId}.pdf`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  const paramId = id => $(id)?.value || state.parameters.find(p => p.enabled)?.id || '';
+  function busy(button, label) { if (!button) return () => {}; const old = button.textContent; button.disabled = true; button.textContent = label; return () => { button.disabled = false; button.textContent = old; }; }
+  function activeParameters() { return state.parameters.filter(p => p.enabled); }
+  function paintSelect(id, rows, prompt, value = '') {
+    const node = $(id); if (!node) return;
+    node.innerHTML = `<option value="">${escape(prompt)}</option>` + rows.map(x => `<option value="${escape(x.id)}">${escape(x.name)}</option>`).join('');
+    if (rows.some(x => x.id === value)) node.value = value;
+  }
+  function renderParameters() {
+    const enabled = activeParameters();
+    const selectedTrain = $('trainingParameter')?.value || enabled[0]?.id || '';
+    const selectedAnalysis = $('analysisParameter')?.value || selectedTrain;
+    paintSelect('trainingParameter', enabled, 'Select monitoring parameter', selectedTrain);
+    paintSelect('analysisParameter', enabled, 'Select monitoring parameter', selectedAnalysis);
+    const rows = $('parameterAdminRows');
+    if (rows) rows.innerHTML = state.parameters.map(p => `<div class="rule"><span class="rule-ico">${p.enabled ? '●' : '○'}</span><div style="flex:1"><b>${escape(p.name)} · ${p.enabled ? 'Active' : 'Disabled'}</b><p>${escape(p.description || 'No description')}</p></div><button class="btn small" data-parameter-status="${escape(p.id)}" data-enabled="${!p.enabled}">${p.enabled ? 'Disable' : 'Enable'}</button></div>`).join('') || '<div class="help">No monitoring parameters registered.</div>';
+    rows?.querySelectorAll('[data-parameter-status]').forEach(button => button.addEventListener('click', async () => {
+      const done = busy(button, 'Saving…');
+      try { await api(`/api/parameters/${encodeURIComponent(button.dataset.parameterStatus)}/status`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:button.dataset.enabled === 'true'})}); await refresh(); toast('Parameter status saved; its data is preserved.'); }
+      catch (error) { toast(error.message); } finally { done(); }
+    }));
+  }
+  function renderDatasets() {
+    const rows = $('trainingRows'); if (!rows) return;
+    const filtered = state.datasets.filter(d => d.parameter_id === paramId('trainingParameter'));
+    $('trainingEmpty')?.classList.toggle('hidden', filtered.length > 0);
+    const labelsFor = d => d.label_override || (d.labels || []).join(', ') || (d.labelled ? 'Labelled in file' : 'Unlabelled');
+    rows.innerHTML = filtered.map(d => `<tr><td><b>${escape(d.filename)}</b></td><td>${escape(labelsFor(d))}</td><td>${d.row_count}</td><td>${d.valid_rows}</td><td>${d.rejected_rows}</td><td><button class="btn danger small" data-dataset-delete="${escape(d.id)}">Remove</button></td></tr>`).join('');
+    rows.querySelectorAll('[data-dataset-delete]').forEach(b => b.addEventListener('click', async () => { if (!confirm('Remove this dataset and its stored source file?')) return; try { await api(`/api/datasets/${b.dataset.datasetDelete}`,{method:'DELETE'}); await refresh(); toast('Dataset removed.'); } catch(e) { toast(e.message); } }));
+    if ($('tableSub')) $('tableSub').textContent = `${filtered.length} backend dataset${filtered.length === 1 ? '' : 's'} for the selected parameter`;
+    if ($('statSamples')) $('statSamples').textContent = filtered.reduce((sum,d) => sum + (d.labelled ? 1 : 0),0);
+    if ($('statSamplesFoot')) $('statSamplesFoot').textContent = `${filtered.length} imported recording(s); labelled recordings are used for automatic matching`;
+    if ($('statClasses')) $('statClasses').textContent = new Set(filtered.flatMap(d => d.labels || (d.label_override ? [d.label_override] : []))).size;
+    if ($('statReady')) $('statReady').textContent = new Set(filtered.flatMap(d => d.labels || (d.label_override ? [d.label_override] : []))).size >= 2 ? 'Ready to compare' : 'Add labelled conditions';
+    if ($('statReadyFoot')) $('statReadyFoot').textContent = 'Analysis compares saved labelled recordings automatically';
+    const classNames = [...new Set(filtered.flatMap(d => d.labels || (d.label_override ? [d.label_override] : [])))];
+    if ($('classBars')) $('classBars').innerHTML = classNames.map(name => `<div><div class="bar-label"><span>${escape(name)}</span><span>${filtered.filter(d => (d.labels || [d.label_override]).includes(name)).length} recording(s)</span></div><div class="track"><div class="fill" style="width:100%"></div></div></div>`).join('') || '<div class="help">No labelled references yet.</div>';
+  }
+  function renderHistory() {
+    const rows = $('analysisRows'); if (!rows) return;
+    $('analysisEmpty')?.classList.toggle('hidden', state.history.length > 0);
+    rows.innerHTML = state.history.slice(0,30).map(p => `<tr><td><b>${escape(p.filename)}</b></td><td>${escape(p.condition)}</td><td>${p.rejected ? 'Unrecognized' : 'Matched'}${p.metadata?.similarity_indicator == null ? '' : ` · ${Math.round(p.metadata.similarity_indicator)}% reference match`}</td><td>${escape(p.metadata?.engine_profile_status || '—')}</td><td>${new Date(p.created_at).toLocaleString()}</td><td><button class="btn small" data-report-download="${escape(p.id)}">Download PDF</button></td></tr>`).join('');
+    rows.querySelectorAll('[data-report-download]').forEach(button=>button.addEventListener('click',async()=>{const done=busy(button,'Preparing…');try{await downloadReportFile(button.dataset.reportDownload);toast('PDF report download started.');}catch(error){toast(error.message);}finally{done();}}));
+    if ($('statAnalyses')) $('statAnalyses').textContent = state.history.length;
+  }
+  async function refresh() {
+    try {
+      const [health, params, datasets, history] = await Promise.all([
+        api('/api/health'), api('/api/parameters'), api('/api/datasets'), api('/api/predictions/history')
+      ]);
+      state.parameters=params; state.datasets=datasets; state.history=history;
+      $('apiStatus').innerHTML = `<span style="color:var(--green)">●</span> API ${escape(health.status)} · database ${escape(health.database)}`;
+      renderParameters(); renderDatasets(); renderHistory();
+      $('sideStatus').textContent = 'Backend connected'; $('sideHint').textContent = `${datasets.length} saved recording(s) · ${history.length} analysis record(s)`; $('sideDot').style.background = 'var(--green)';
+    } catch (error) {
+      $('apiStatus').innerHTML = '<span style="color:var(--red)">●</span> Backend unavailable';
+      $('sideStatus').textContent = 'Backend unavailable'; $('sideHint').textContent = error.message; $('sideDot').style.background = 'var(--red)'; const apiHelp=$('apiHelpText'); if(apiHelp){apiHelp.textContent=error.message; $('apiHelp').hidden=false;}
+    }
+  }
+  async function previewFile(file, target) {
+    const form = new FormData(); form.append('file', file);
+    const result = await api('/api/datasets/preview',{method:'POST',body:form});
+    state.preview[target] = result;
+    const features = result.features || {};
+    const grid = target === 'train' ? $('trainPreviewGrid') : $('testPreviewGrid');
+    const panel = target === 'train' ? $('trainPreview') : $('testPreview');
+    const values = [['Valid rows',result.valid_rows],['Rejected rows',result.rejected_rows],['Duplicates',result.duplicate_rows],['Vibration RMS',features.magnitude_rms],['Temperature max',features.temperature_max],['Sample rate Hz',features.sample_rate_hz ?? 'Unknown']];
+    if (grid) grid.innerHTML = values.map(([label,value]) => `<div class="preview-item"><small>${escape(label)}</small><b>${typeof value === 'number' ? value.toFixed(3) : escape(value ?? '—')}</b></div>`).join('');
+    panel?.classList.add('show');
+    if (target === 'test' && $('featureSnapshot')) $('featureSnapshot').innerHTML = values.slice(0,5).map(([label,value])=>`<div class="mini-metric"><b>${escape(label)}</b><span>${escape(value ?? '—')}</span></div>`).join('');
+    return result;
+  }
+  async function queueRecordings(inputId, fileList) {
+    const files = [...(fileList || [])];
+    const isTrain = inputId === 'trainFile';
+    const target = isTrain ? 'train' : 'test';
+    if (isTrain) state.trainFiles = files; else state.testFile = files[0] || null;
+    const nameNode = $(isTrain ? 'trainFileName' : 'testFileName');
+    if (nameNode) nameNode.textContent = files.map(f=>f.name).join(', ') || 'No file selected';
+    if (!files.length) return;
+    try {
+      for (const file of files) await previewFile(file,target);
+      toast(isTrain ? `${files.length} file(s) checked. Click “Save recordings to training data” to store them.` : 'File checked. Click “Screen signal & analyse” to run screening.');
+    } catch(error) {
+      toast(error.message);
+      if ($(inputId)) $(inputId).value='';
+      if (isTrain) state.trainFiles=[]; else state.testFile=null;
+      if (nameNode) nameNode.textContent='No file selected';
+    }
+  }
+  document.addEventListener('change', event => {
+    if (!['trainFile','testFile'].includes(event.target?.id)) return;
+    event.stopImmediatePropagation();
+    queueRecordings(event.target.id,event.target.files);
+  }, true);
+  // Prevent the browser's default behavior of navigating to or downloading a dropped file.
+  document.addEventListener('dragover', event => {
+    if (event.dataTransfer?.types?.includes('Files')) event.preventDefault();
+  });
+  document.addEventListener('drop', event => {
+    if (event.dataTransfer?.files?.length) event.preventDefault();
+  });
+  for (const [zoneId,inputId] of [['trainDrop','trainFile'],['testDrop','testFile']]) {
+    const zone=$(zoneId);
+    if (!zone) continue;
+    zone.addEventListener('dragenter', event => { event.preventDefault(); zone.classList.add('dragover'); });
+    zone.addEventListener('dragover', event => { event.preventDefault(); zone.classList.add('dragover'); });
+    zone.addEventListener('dragleave', event => { if (!zone.contains(event.relatedTarget)) zone.classList.remove('dragover'); });
+    zone.addEventListener('drop', event => {
+      event.preventDefault(); event.stopPropagation(); zone.classList.remove('dragover');
+      const files=[...(event.dataTransfer?.files || [])];
+      if (inputId==='testFile' && files.length>1) files.splice(1);
+      queueRecordings(inputId,files);
+    });
+  }
+  document.addEventListener('click', event => {
+    const button=event.target.closest('button'); if (!button) return;
+    const handled=['addTrainingBtn','analyzeBtn','pdfReportBtn','createParameterBtn','exportBtn','clearDatasetBtn','resetTrainBtn','resetTestBtn'].includes(button.id);
+    if (!handled) return;
+    event.stopImmediatePropagation(); event.preventDefault();
+    (async () => {
+      const done=busy(button, button.id==='analyzeBtn'?'Comparing recordings…':button.id==='addTrainingBtn'?'Uploading…':'Saving…');
+      try {
+        if (button.id === 'addTrainingBtn') {
+          if (!state.trainFiles.length) throw new Error('Choose one or more files first.');
+          const parameter=paramId('trainingParameter'); if (!parameter) throw new Error('Enable a monitoring parameter first.');
+          let uploaded=0;const failures=[];
+          for (const file of state.trainFiles) {
+            const body=new FormData(); body.append('parameter_id',parameter); body.append('file',file);
+            const label=labels[$('trainLabel')?.value] || '';
+            if (label) body.append('confirmed_label',label);
+            try { await api('/api/datasets/upload',{method:'POST',body}); uploaded++; }
+            catch(error) { failures.push(`${file.name}: ${error.message}`); }
+          }
+          state.trainFiles=[]; $('trainFile').value=''; $('trainFileName').textContent='No file selected'; $('trainPreview').classList.remove('show');
+          await refresh(); toast(failures.length ? `${uploaded} stored; ${failures.length} rejected: ${failures.join(' · ')}` : `${uploaded} recording(s) stored by the backend. Unlabelled data stays out of training.`);
+        } else if (button.id === 'analyzeBtn') {
+          if (!state.testFile) throw new Error('Choose a recording first.');
+          const parameter=paramId('analysisParameter'); if (!parameter) throw new Error('Enable a monitoring parameter first.');
+          const body=new FormData(); body.append('parameter_id',parameter); body.append('file',state.testFile);
+          const photo=$('vehiclePhoto')?.files?.[0]; if(photo) body.append('vehicle_photo',photo);
+          body.append('vehicle_number',$('vehicleNo')?.value.trim() || '');body.append('owner_name',$('ownerName')?.value.trim() || '');body.append('vehicle_model',$('vehicleModel')?.value.trim() || '');
+          const result=await api('/api/predictions/analyze',{method:'POST',body}); state.selectedPrediction=result.id;
+          const isUnknownSignal=result.engine_profile_status==='out_of_domain_signal';
+          const needsLabelledReferences=result.engine_profile_status==='insufficient_labelled_references';
+          $('resultStatus').textContent=isUnknownSignal?'Unrecognized data':needsLabelledReferences?'Add labelled conditions':result.rejected?'Review analysis':'Condition matched';
+          $('analysisResult').className='resultbox';
+          const reference=result.closest_reference_recording?`<div class="mini-metric"><b>Closest Training Data recording</b><span>${escape(result.closest_reference_recording)}</span></div>`:'';
+          const similarity=result.similarity_indicator==null?'':`<div class="mini-metric"><b>Reference match indicator</b><span>${Number(result.similarity_indicator).toFixed(0)}% (not probability)</span></div>`;
+          const referenceHelp=needsLabelledReferences?'<br>Save confirmed recordings for at least two conditions in Training Data. Analysis will compare them automatically.':'';
+          $('analysisResult').innerHTML=`<div class="result-kicker">Training Data match: ${escape(result.engine_profile_status || 'not screened')}</div><div class="result-class">${escape(result.condition)}</div><div class="result-desc">${result.fault_diagnosis_performed ? 'Condition matched to a labelled recording' : 'Condition could not be identified'}</div><div class="callout"><strong>${escape(result.rejection_reason || 'Review this preliminary output')}</strong><br>Compared with labelled Training Data recordings.${referenceHelp}</div>${reference}${similarity}${result.anomaly_score == null ? '' : `<div class="mini-metric"><b>Reference distance</b><span>${Number(result.anomaly_score).toFixed(4)}</span></div>`}`;
+          $('pdfReportBtn').disabled=false; await refresh(); toast(isUnknownSignal?`${result.condition}: ${result.rejection_reason}`:needsLabelledReferences?result.rejection_reason:'Matched against saved labelled recordings.');
+        } else if (button.id === 'pdfReportBtn') {
+          if (!state.selectedPrediction) throw new Error('Analyse a recording first.');
+          await downloadReportFile(state.selectedPrediction); toast('PDF report download started.');
+        } else if (button.id === 'resetTrainBtn') {
+          state.trainFiles=[];$('trainFile').value='';$('trainFileName').textContent='No file selected';$('trainPreview').classList.remove('show');
+        } else if (button.id === 'resetTestBtn') {
+          state.testFile=null;$('testFile').value='';$('testFileName').textContent='No file selected';$('testPreview').classList.remove('show');$('pdfReportBtn').disabled=true;state.selectedPrediction=null;$('vehiclePhoto').value='';if($('vehiclePhotoImage').dataset.objectUrl)URL.revokeObjectURL($('vehiclePhotoImage').dataset.objectUrl);$('vehiclePhotoPreview').style.display='none';$('vehiclePhotoImage').removeAttribute('src');
+          $('resultStatus').textContent='Waiting for sample';$('analysisResult').className='resultbox empty';$('analysisResult').innerHTML='<div class="empty-inner"><div class="bigico">⌁</div><b>Ready for a vibration capture</b><p>Choose a recording, then screen it against the Training Data engine baseline.</p></div>';
+        } else if (button.id === 'createParameterBtn') {
+          const name=$('newParameterName').value.trim(); if (!name) throw new Error('Enter a parameter name.');
+          await api('/api/parameters',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,description:$('newParameterDescription').value.trim()})});
+          $('newParameterName').value='';$('newParameterDescription').value='';await refresh();toast('Parameter created. Save labelled Best and Fault recordings to enable automatic comparison.');
+        } else if (button.id === 'clearDatasetBtn') {
+          const targets=state.datasets.filter(d=>d.parameter_id===paramId('trainingParameter'));
+          if (!targets.length) throw new Error('No datasets are stored for the selected parameter.');
+          if (!confirm(`Remove ${targets.length} selected-parameter dataset(s) and their files?`)) return;
+          for (const d of targets) await api(`/api/datasets/${d.id}`,{method:'DELETE'});
+          await refresh();toast('Selected parameter datasets removed.');
+        } else if (button.id === 'exportBtn') {
+          const exportData={created_at:new Date().toISOString(),datasets:state.datasets,history:state.history};
+          const blob=new Blob([JSON.stringify(exportData,null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='npmu_backend_export.json';link.click();URL.revokeObjectURL(link.href);
+        }
+      } catch(error) {
+        if(button.id==='analyzeBtn') { $('resultStatus').textContent='Analysis failed'; $('analysisResult').className='resultbox'; $('analysisResult').innerHTML=`<div class="result-kicker">Screening error</div><div class="result-class">Could not analyse this recording</div><div class="callout">${escape(error.message)}</div>`; $('pdfReportBtn').disabled=true; state.selectedPrediction=null; }
+        toast(error.message);
+      }
+      finally { done(); }
+    })();
+  }, true);
+  function invalidateReportForChangedVehicleDetails() {
+    if (!state.selectedPrediction) return;
+    state.selectedPrediction=null;
+    $('pdfReportBtn').disabled=true;
+    $('resultStatus').textContent='Details changed — analyse again';
+    toast('Vehicle details or photo changed. Analyse again so the PDF includes the latest details.');
+  }
+  document.addEventListener('input', event => {
+    if (['vehicleNo','ownerName','vehicleModel'].includes(event.target?.id)) invalidateReportForChangedVehicleDetails();
+  }, true);
+  document.addEventListener('change', event => {
+    if (event.target?.id==='vehiclePhoto') {
+      const f=event.target.files?.[0]; const preview=$('vehiclePhotoPreview'); const image=$('vehiclePhotoImage');
+      if(f){ if(image.dataset.objectUrl) URL.revokeObjectURL(image.dataset.objectUrl); image.dataset.objectUrl=URL.createObjectURL(f); image.src=image.dataset.objectUrl; preview.style.display='block'; }
+      else { preview.style.display='none'; image.removeAttribute('src'); }
+      invalidateReportForChangedVehicleDetails();
+    }
+    if (['trainingParameter','analysisParameter'].includes(event.target?.id)) renderDatasets();
+  }, true);
+  refresh();
 })();
-
-

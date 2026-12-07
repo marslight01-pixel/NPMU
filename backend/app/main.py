@@ -569,7 +569,7 @@ def classify_from_labelled_recordings(parameter_id: str, query_features: dict[st
         "status": "recognized" if accepted else "out_of_domain_signal",
         "reason": "Matched the closest labelled Training Data recording." if accepted else "This recording is outside the saved labelled Best/Fault reference range; it is reported as unrecognized rather than assigned a condition.",
         "candidate": candidate,
-        "similarity_indicator": max(0.0, min(100.0, 100.0 * (1.0 - distance / threshold))),
+        "similarity_indicator": 100.0 / (1.0 + distance / threshold),
         "reference_count": len(references),
         "labels": labels,
         "warnings": ["A small set of recordings gives a rough reference match only; add independent captures for each condition."] if len(references) < 10 else [],
@@ -922,7 +922,7 @@ async def analyze(parameter_id: str = Form(...), file: UploadFile = File(...), v
         photo_path,photo_name=save_vehicle_photo(photo_content,vehicle_photo.filename)
     identity=classify_from_labelled_recordings(parameter_id,feat)
     candidate=identity.get("candidate") or {}
-    metadata={"vehicle_number":vehicle_number[:80],"owner_name":owner_name[:120],"vehicle_model":vehicle_model[:160],"vehicle_photo_path":photo_path,"vehicle_photo_filename":photo_name,"engine_profile_status":identity.get("status"),"closest_reference_recording":candidate.get("reference_filename") or "","similarity_indicator":identity.get("similarity_indicator"),"similarity_note":"Uncalibrated nearest labelled-recording match indicator; not a probability.","valid_samples":int(summary.get("valid_rows",feat.get("sample_count",0)))}
+    metadata={"vehicle_number":vehicle_number[:80],"owner_name":owner_name[:120],"vehicle_model":vehicle_model[:160],"vehicle_photo_path":photo_path,"vehicle_photo_filename":photo_name,"engine_profile_status":identity.get("status"),"closest_reference_recording":candidate.get("reference_filename") or "","closest_reference_condition":candidate.get("label") or "","similarity_indicator":identity.get("similarity_indicator"),"similarity_note":"Uncalibrated nearest labelled-recording match indicator; not a probability.","valid_samples":int(summary.get("valid_rows",feat.get("sample_count",0)))}
     if not identity["recognized"]:
         digest=hashlib.sha256(content).hexdigest();unknown_path=DATA/f"unknown_{uuid.uuid4()}_{name}";unknown_path.write_bytes(content)
         status=identity.get("status")
@@ -930,11 +930,11 @@ async def analyze(parameter_id: str = Form(...), file: UploadFile = File(...), v
         with Session.begin() as session:
             unknown=UnknownRecording(filename=name,sha256=digest,storage_path=str(unknown_path),features_json=json.dumps(feat),reason=identity["reason"],best_machine_id=None,similarity_distance=candidate.get("distance"));session.add(unknown)
             record=Prediction(parameter_id=parameter_id,filename=name,label=condition,rejected=True,reason=identity["reason"],confidence=None,anomaly_score=candidate.get("distance"),features_json=json.dumps(feat),metadata_json=json.dumps(metadata),model_version="",machine_id=None);session.add(record);session.flush()
-            return {"id":record.id,"parameter_id":parameter_id,"filename":name,"engine_profile_status":status,"fault_diagnosis_performed":False,"condition":condition,"rejected":True,"rejection_reason":identity["reason"],"detection_type":"unrecognized_recording" if status=="out_of_domain_signal" else "insufficient_labelled_references","features":feat,"model_version":None,"unknown_recording_id":unknown.id,"closest_reference_recording":metadata["closest_reference_recording"],"similarity_indicator":metadata["similarity_indicator"],"similarity_note":metadata["similarity_note"],"warnings":identity.get("warnings",[]),"vehicle_photo_attached":bool(photo_path)}
+            return {"id":record.id,"parameter_id":parameter_id,"filename":name,"engine_profile_status":status,"fault_diagnosis_performed":False,"condition":condition,"rejected":True,"rejection_reason":identity["reason"],"detection_type":"unrecognized_recording" if status=="out_of_domain_signal" else "insufficient_labelled_references","features":feat,"model_version":None,"unknown_recording_id":unknown.id,"closest_reference_recording":metadata["closest_reference_recording"],"closest_reference_condition":metadata["closest_reference_condition"],"similarity_indicator":metadata["similarity_indicator"],"similarity_note":metadata["similarity_note"],"warnings":identity.get("warnings",[]),"vehicle_photo_attached":bool(photo_path)}
     label=candidate["label"]
     record=Prediction(parameter_id=parameter_id,filename=name,label=label,rejected=False,reason="",confidence=None,anomaly_score=candidate["distance"],features_json=json.dumps(feat),metadata_json=json.dumps(metadata),model_version="",machine_id=None)
     with Session.begin() as session: session.add(record);session.flush();record_id=record.id
-    return {"id":record_id,"parameter_id":parameter_id,"filename":name,"engine_profile_status":"recognized","fault_diagnosis_performed":True,"condition":label,"rejected":False,"rejection_reason":"","detection_method":"nearest_labelled_training_recording","confidence_indicator":None,"anomaly_score":candidate["distance"],"features":feat,"model_version":None,"dataset_coverage":{"labelled_recordings":identity["reference_count"],"conditions":identity["labels"]},"warnings":identity.get("warnings",[])+summary["warnings"],"closest_reference_recording":metadata["closest_reference_recording"],"similarity_indicator":metadata["similarity_indicator"],"similarity_note":metadata["similarity_note"],"vehicle_photo_attached":bool(photo_path)}
+    return {"id":record_id,"parameter_id":parameter_id,"filename":name,"engine_profile_status":"recognized","fault_diagnosis_performed":True,"condition":label,"rejected":False,"rejection_reason":"","detection_method":"nearest_labelled_training_recording","confidence_indicator":None,"anomaly_score":candidate["distance"],"features":feat,"model_version":None,"dataset_coverage":{"labelled_recordings":identity["reference_count"],"conditions":identity["labels"]},"warnings":identity.get("warnings",[])+summary["warnings"],"closest_reference_recording":metadata["closest_reference_recording"],"closest_reference_condition":metadata["closest_reference_condition"],"similarity_indicator":metadata["similarity_indicator"],"similarity_note":metadata["similarity_note"],"vehicle_photo_attached":bool(photo_path)}
 
 
 @app.get("/api/predictions/history")
@@ -1005,11 +1005,12 @@ def download_report(report_id: str):
     metadata_rows=[
         [info_card("Vehicle number / registration",metadata.get("vehicle_number")),info_card("Owner name",metadata.get("owner_name"))],
         [info_card("Vehicle make / model / type",metadata.get("vehicle_model")),info_card("Analysis date & time",created)],
-        [info_card("Vibration data file",report_data["filename"]),info_card("Closest reference recording",closest)],
+        [info_card("Vibration data file",report_data["filename"]),info_card("Closest trained condition",metadata.get("closest_reference_condition") or "Not available")],
+        [info_card("Closest reference recording",closest),info_card("Similarity to closest trained reference",similarity_text)],
     ]
     metadata_table=Table(metadata_rows,colWidths=[(letter[0]-1.1*inch)/2]*2,hAlign="LEFT")
     metadata_table.setStyle(TableStyle([("VALIGN",(0,0),(-1,-1),"TOP"),("LEFTPADDING",(0,0),(-1,-1),0),("RIGHTPADDING",(0,0),(-1,-1),0),("TOPPADDING",(0,0),(-1,-1),0),("BOTTOMPADDING",(0,0),(-1,-1),8)]))
-    result_card=Table([[safe_paragraph("PREDICTED ENGINE CONDITION",label_style)],[safe_paragraph(report_data["condition"],ParagraphStyle("Condition",fontName="Helvetica-Bold",fontSize=14,leading=18,textColor=ink))],[safe_paragraph(f"Similarity indicator: {similarity_text}",body_style)]],colWidths=[letter[0]-1.1*inch])
+    result_card=Table([[safe_paragraph("PREDICTED ENGINE CONDITION",label_style)],[safe_paragraph(report_data["condition"],ParagraphStyle("Condition",fontName="Helvetica-Bold",fontSize=14,leading=18,textColor=ink))],[safe_paragraph(f"Similarity to closest trained reference: {similarity_text}",body_style)]],colWidths=[letter[0]-1.1*inch])
     result_card.setStyle(TableStyle([("BOX",(0,0),(-1,-1),0.7,border),("BACKGROUND",(0,0),(-1,-1),colors.white),("LEFTPADDING",(0,0),(-1,-1),12),("RIGHTPADDING",(0,0),(-1,-1),12),("TOPPADDING",(0,0),(-1,-1),10),("BOTTOMPADDING",(0,0),(-1,-1),3)]))
     sample_card=Table([[safe_paragraph("VALID SAMPLES",label_style)],[safe_paragraph(valid_samples,value_style)]],colWidths=[letter[0]-1.1*inch])
     sample_card.setStyle(TableStyle([("BOX",(0,0),(-1,-1),0.65,border),("BACKGROUND",(0,0),(-1,-1),pale),("LEFTPADDING",(0,0),(-1,-1),10),("RIGHTPADDING",(0,0),(-1,-1),10),("TOPPADDING",(0,0),(-1,-1),8),("BOTTOMPADDING",(0,0),(-1,-1),8)]))

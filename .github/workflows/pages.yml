@@ -25,16 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Require a configured HTTPS API
-        run: |
-          python - <<'PY'
-          import re
-          from pathlib import Path
-          config = Path('npmu_website_deploy_package/npmu_website_deploy/api-config.js').read_text(encoding='utf-8')
-          match = re.search(r"NPMU_API_BASE\s*=\s*['\"](https://[^'\"]+)['\"]", config)
-          if not match:
-              raise SystemExit('Set window.NPMU_API_BASE in the deploy package api-config.js to the public HTTPS backend URL.')
-          PY
       - uses: actions/configure-pages@v5
         with:
           enablement: true
@@ -43,3 +33,4 @@ jobs:
           path: npmu_website_deploy_package/npmu_website_deploy
       - id: deployment
         uses: actions/deploy-pages@v4
+

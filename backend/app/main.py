@@ -604,10 +604,10 @@ def read_saved_recordings(ds: Dataset) -> list[pd.DataFrame]:
     out = []
     for sheet_no,frame in enumerate(read_frames(content, ds.filename)):
         canonical, _ = canonicalize(frame)
-        if {"x", "y", "z"}.issubset(canonical.columns) and "label" not in canonical and ds.label_override:
+        if ds.label_override:
             canonical["label"] = ds.label_override
-        elif ds.label_override and "label" in canonical:
-            canonical["label"] = canonical["label"].fillna(ds.label_override)
+        elif "label" not in canonical:
+            continue
         if not {"x", "y", "z", "label"}.issubset(canonical.columns):
             continue
         for label, part in canonical.groupby("label", dropna=True, sort=False):
@@ -802,11 +802,10 @@ async def upload_dataset(parameter_id: str = Form(...), file: UploadFile = File(
     if len(content)>int(os.getenv("NPMU_MAX_UPLOAD_MB","25"))*1024*1024: raise HTTPException(413,"Upload exceeds the configured size limit.")
     digest=hashlib.sha256(content).hexdigest()
     data,summary=process(content,name)
-    label_override=""
-    if not summary["labelled"] and confirmed_label.strip():
-        label_override=confirmed_label.strip()[:120]
+    label_override=confirmed_label.strip()[:120]
+    if label_override:
         summary["labelled"]=True
-        summary["label_source"]="user_confirmed_upload_label"
+        summary["label_source"]="user_confirmed_upload_label_override" if "label" in data else "user_confirmed_upload_label"
     if data["label"].isna().any() if "label" in data else False: summary["warnings"].append("Unlabelled rows retained as unlabelled; no condition label was assigned.")
     with Session.begin() as s:
         dup=s.scalar(select(Dataset).where(Dataset.parameter_id==parameter_id,Dataset.sha256==digest))

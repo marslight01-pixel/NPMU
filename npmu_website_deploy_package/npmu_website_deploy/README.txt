@@ -1,14 +1,14 @@
-NPMU Predictive Engine Intelligence — static dashboard client
+NPMU Predictive Engine Intelligence — browser-only dashboard
 
-This folder contains the dashboard frontend only. It depends on the NPMU FastAPI
-backend for parameter management, labelled recordings, analysis, saved history,
-photo uploads and PDF reports. GitHub Pages can serve these static files, but it
-cannot run the API or persist backend data.
+GitHub Pages serves this static dashboard. Training files are parsed in the
+browser and saved in IndexedDB for that browser and device. Analyses and vehicle
+photos are stored there too; the app does not send them to an API or share them
+with other visitors. Clearing site data or changing browser/device removes access
+to that browser's saved records. Use Export local backup to keep a copy.
 
-Set `window.NPMU_API_BASE` in the tracked `api-config.js` to the public HTTPS
-FastAPI origin before publishing. GitHub Pages then republishes on push.
+Excel support loads SheetJS from its official CDN. The workbook is parsed in the
+browser; file contents are not uploaded to the CDN. An internet connection is
+needed to load the Excel parser. CSV/TXT/TSV parsing is built in.
 
-The API host must use HTTPS, allow the frontend origin through CORS, and provide
-persistent storage for the database, uploaded vibration files, photos and models.
-Do not commit `.env` files, credentials, vehicle photos, reports, databases or
-training workbooks to the repository.
+No backend URL or API key is needed for the Pages version.
+

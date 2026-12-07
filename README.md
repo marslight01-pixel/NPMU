@@ -18,7 +18,9 @@ $env:NPMU_MODEL_DIR = ".\data\models"
 uvicorn app.main:app --reload
 ```
 
-Keep the API running: from `E:\Major Project`, execute `.\run_npmu.ps1` in PowerShell. Open <http://127.0.0.1:8000> for the dashboard, `/docs` for OpenAPI, and `/api/health` for health. Parameter creation and dataset upload are unavailable while the API is offline. For GitHub Pages, this repository includes a workflow that publishes `npmu_website_deploy_package/npmu_website_deploy/` after a push to `main`. Set `window.NPMU_API_BASE` in the package's `api-config.js` to the public HTTPS FastAPI origin and configure backend `NPMU_CORS_ORIGINS` to include the Pages origin. Pages hosts the dashboard only; it does not host the API or persist uploaded recordings, photos, or models. Do not put production secrets in frontend JavaScript. See [DEPLOYMENT.md](DEPLOYMENT.md).
+For GitHub Pages, the workflow publishes `npmu_website_deploy_package/npmu_website_deploy/` after changes are pushed to `main`. The Pages dashboard is browser-only: it stores recordings, labels, analyses, and photos in each visitor's browser using IndexedDB. Visitors do not see one another's records, and data does not sync across browsers or devices. No backend or API key is required for that version. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+The FastAPI backend remains available for separate local development. To run its dashboard from `E:\Major Project`, execute `.\run_npmu.ps1` in PowerShell and open <http://127.0.0.1:8000>. API docs are at `/docs`; health is at `/api/health`.
 
 Run tests from `backend/` with `python -m pytest` after installing the requirements.
 
@@ -27,3 +29,6 @@ Run tests from `backend/` with `python -m pytest` after installing the requireme
 The `centuro*` and `centuto*` before-service captures are unlabelled and remain excluded from supervised fault training. Save confirmed engine vibration reference recordings in the Training Data tab; analysis compares new signals against those saved recordings. Vehicle photos can be attached in Analysis and are included in downloaded PDF reports. Lubrication workbook conditions are labelled, but they do not by themselves demonstrate independent recording coverage. The API refuses to report a validated score where the available recording groups do not support a meaningful split. No generated model is supplied as validated.
 
 See [PROJECT_AUDIT.md](PROJECT_AUDIT.md), [DATASET_ANALYSIS.md](DATASET_ANALYSIS.md), [BACKEND_ARCHITECTURE.md](BACKEND_ARCHITECTURE.md), and [DEPLOYMENT.md](DEPLOYMENT.md).
+
+
+
